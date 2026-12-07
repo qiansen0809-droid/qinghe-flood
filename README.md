@@ -32,6 +32,7 @@ python -m uvicorn app.api:app --host 127.0.0.1 --port 8000 --workers 1
 python -m pytest -q
 python -m scripts.collect_evidence
 python -m scripts.diagnose_updates
+python -m scripts.report_cases
 python -m scripts.export_openapi
 # 以下需先启动服务，会新建验收预报及站内通知
 python scripts/smoke.py
@@ -51,6 +52,6 @@ python scripts/smoke.py
 | [数值证据](docs/evidence) | 实际运行的逐时段分位数、成员洪峰、校正对照与黄金回归结果 |
 | [黄金数据](data/golden) | 一期存档的四场出口流量，共 160 点 |
 
-各 PDF 的 LaTeX 源文件同名放在 `docs/`。在该目录使用 XeLaTeX 分别编译 report、srs、operations、testing 两遍。图件数据先由 `scripts/collect_evidence.py` 保存，再用 `scripts/plot_evidence.py` 绘制（绘图另需 matplotlib）。
+各 PDF 的 LaTeX 源文件同名放在 `docs/`。在该目录使用 XeLaTeX 分别编译 report、srs、operations、testing 两遍。第二场的集合图先运行 `python -m scripts.collect_evidence` 留存数据，再运行 `python -m scripts.plot_evidence` 绘制。第四场的分段诊断、截止时刻试算、第二场各成员的越限时段和参数版本对照由 `python -m scripts.report_cases` 生成。随后运行 `python -m scripts.plot_event4`，从已保存的数据绘制第四场过程与残差图。绘图另需 matplotlib 和中文字体。
 
 本项目使用虚拟教学流域资料。操作员署名用于课程工作台的操作留痕；签发流程产生可下载的电子公报。
