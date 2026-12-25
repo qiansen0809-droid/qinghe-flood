@@ -5,7 +5,7 @@
   "run_id": 1,
   "station": "青河水文站",
   "signed_by": "reviewer",
-  "signed_at": "2026-11-25T01:26:26.401297+00:00",
+  "signed_at": "2026-12-25T13:31:29.184372+00:00",
   "discharge_unit": "m³/s",
   "time_step_hours": 6,
   "warning_level": "警戒水位",
@@ -174,6 +174,6 @@
       "discharge": 15.331901674609654
     }
   ],
-  "snapshot_sha256": "ed6f750128fb5a954b72bb51872994be0b155dc709a35010900d4d30e120b48b",
+  "snapshot_sha256": "8831979d642f30c3c0983aaa35b38e95e0b429970db4da45ba84cea4209f2337",
   "result_sha256": "5aae39997c9f8b7f639c1fbb650d0277a9389aa5f8422b5014abc3ac464a07da"
 }
