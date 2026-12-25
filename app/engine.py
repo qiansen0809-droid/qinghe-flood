@@ -2,17 +2,17 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 import numpy as np
-from .xaj_model import simulate, DT_H
-
-STATIONS = ("青岭", "石林", "溪口", "龙潭", "白沙", "梅溪")
-WEIGHTS = np.array([.22, .18, .15, .17, .13, .15])
-GAIN = 0.5
+from .config import load_settings
+from .xaj_model import simulate
 
 
-def route_with_observations(inflow, params, observed, times, cutoff):
+def route_with_observations(inflow, params, observed, times, cutoff, settings=None):
     """Publish a prior first; update channel outflow state only for subsequent steps."""
+    if settings is None:
+        settings = load_settings()
     ke, x = params["KE"], params["X"]
-    d = DT_H / 2
+    gain = settings["gain"]
+    d = settings["step_hours"] / 2
     denom = ke * (1 - x) + d
     a, b, c = (d-ke*x)/denom, (d+ke*x)/denom, (ke*(1-x)-d)/denom
     prior, posterior = [], []
@@ -23,7 +23,7 @@ def route_with_observations(inflow, params, observed, times, cutoff):
         predicted = float(current if t == 0 else a*current + b*inflow[t-1] + c*posterior[-1])
         prior.append(predicted)
         available = observed[t] is not None and (horizon is None or datetime.fromisoformat(times[t]) <= horizon)
-        posterior.append(predicted + GAIN * (observed[t]-predicted) if available else predicted)
+        posterior.append(predicted + gain * (observed[t]-predicted) if available else predicted)
     return prior, posterior
 
 
@@ -37,6 +37,7 @@ def shifted(rain, factor, lag):
 
 
 def forecast(snapshot):
+    settings = snapshot["settings"]
     obs = snapshot["event"]
     params = snapshot["parameters"]
     rain = np.asarray(obs["rain"], float)
@@ -44,10 +45,11 @@ def forecast(snapshot):
     times, observed = obs["times"], obs["observed"]
 
     def member(forcing):
-        out = simulate(forcing, evap, params, obs["state"])
+        out = simulate(forcing, evap, params, obs["state"], settings=settings)
         raw = out["Q"].tolist()
         if snapshot["correction"]:
-            curve, posterior = route_with_observations(out["Q_in"], params, observed, times, snapshot["cutoff"])
+            curve, posterior = route_with_observations(
+                out["Q_in"], params, observed, times, snapshot["cutoff"], settings=settings)
         else:
             curve, posterior = raw, raw
         return curve, raw, posterior
@@ -72,7 +74,7 @@ def forecast(snapshot):
         def evaluate(s):
             line = member(shifted(rain,s["factor"],s["lag"]))[0]
             return {**s, "forecast":line, "peak":max(line)}
-        with ThreadPoolExecutor(max_workers=4) as pool:
+        with ThreadPoolExecutor(max_workers=settings["workers"]) as pool:
             members = list(pool.map(evaluate, snapshot["scenarios"]))
         bands = np.percentile([s["forecast"] for s in members], [5,50,95], axis=0)
         results.update(members=members,p05=bands[0].tolist(),p50=bands[1].tolist(),p95=bands[2].tolist())

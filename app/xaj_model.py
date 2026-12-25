@@ -5,7 +5,7 @@
  河海大学《软件工程》课程 · 第8章 软件工程应用案例 配套数据包
  （学生版：不含参数真值，率定结果请自行评定）
 -------------------------------------------------------------
- 时段长 Δt = 6 h，流域面积 F = 2000 km²
+ 时段长和流域面积取自本次预报的配置快照。
  模型结构：三层蒸散发 → 蓄满产流 → 三水源划分 → 分水源汇流 → 河道演算
    地表径流 RS：线性水库（CS）        ※ v2 起不再使用单位线
    壤中流  RI：线性水库（CI）
@@ -14,22 +14,24 @@
 =============================================================
 """
 # 作业扩展：面积加权守恒；禁止静默截断初始蓄量；约束河道系数。
-# original/xaj_model.py 保留未经修改的教学源程序。
+from pathlib import Path
 import numpy as np
 
-# ---------------- 流域与时段常量 ----------------
-F_BASIN = 2000.0                  # 流域面积 (km²)
-DT_H    = 6.0                     # 时段长 (h)
-U_CONV  = F_BASIN / (3.6 * DT_H)  # 换算系数: 1 mm/时段 ≈ 92.6 m³/s
+if __package__:
+    from .config import load_settings
+else:
+    from config import load_settings
 
 # 模型参数表（16 个）
 PARAM_NAMES = ["K", "WUM", "WLM", "WDM", "C", "B", "IM",
                "SM", "EX", "KI", "KG", "CS", "CI", "CG", "KE", "X"]
 
 # 参数读取：从 CSV 参数文件（如 params_initial.csv）读入 16 个参数
-def load_params(path="params_initial.csv"):
+def load_params(path=None):
     """读取参数文件，返回参数字典。CSV 需含“参数”“参数值”两列。"""
     import csv
+    if path is None:
+        path = Path(__file__).resolve().parents[1] / "data" / "params_initial.csv"
     prm = {}
     with open(path, encoding="utf-8-sig") as f:
         for row in csv.DictReader(f):
@@ -115,25 +117,29 @@ def split_sources(R_perm, FR, S, prm):
 
 
 # ---------------- 4. 汇流（三水源均为线性水库） ----------------
-def route(RS_s, RI, RG, QS0, QI0, QG0, prm):
+def route(RS_s, RI, RG, QS0, QI0, QG0, prm, settings=None):
     """RS_s/RI/RG: 三水源产流序列(mm); QS0/QI0/QG0: 初始出流(m³/s)
        返回 (QS, QI, QG)，单位 m³/s
        线性水库: Q(t)=C·Q(t-1)+(1-C)·U·I(t)，地表/壤中/地下分别用 CS/CI/CG"""
+    if settings is None:
+        settings = load_settings()
+    # 1 mm over 1 km² is 1000 m³; spread the volume over the configured time step.
+    conversion = settings["area_km2"] / (3.6 * settings["step_hours"])
     n = len(RS_s)
     CS, CI, CG = prm["CS"], prm["CI"], prm["CG"]
     QS = np.zeros(n); QI = np.zeros(n); QG = np.zeros(n)
     qs, qi, qg = QS0, QI0, QG0
     for t in range(n):
-        qs = CS * qs + (1.0 - CS) * U_CONV * RS_s[t]
-        qi = CI * qi + (1.0 - CI) * U_CONV * RI[t]
-        qg = CG * qg + (1.0 - CG) * U_CONV * RG[t]
+        qs = CS * qs + (1.0 - CS) * conversion * RS_s[t]
+        qi = CI * qi + (1.0 - CI) * conversion * RI[t]
+        qg = CG * qg + (1.0 - CG) * conversion * RG[t]
         QS[t], QI[t], QG[t] = qs, qi, qg
     return QS, QI, QG
 
 
-def muskingum(I, KE, x, dt_h=DT_H):
+def muskingum(I, KE, x, dt_h=None):
     """马斯京根河道演算：KE 为河段传播时间(h)，x 为楔蓄权重(0~0.5)"""
-    dt = dt_h
+    dt = load_settings()["step_hours"] if dt_h is None else dt_h
     den = KE - KE * x + 0.5 * dt
     C0 = (0.5 * dt - KE * x) / den
     C1 = (0.5 * dt + KE * x) / den
@@ -146,14 +152,17 @@ def muskingum(I, KE, x, dt_h=DT_H):
 
 
 # ---------------- 正向模拟主程序 ----------------
-def simulate(P, EM, prm, state0):
+def simulate(P, EM, prm, state0, settings=None):
     """
-    P, EM : 等长序列，时段降雨 / 蒸发皿蒸发 (mm/6h)
+    P, EM : 等长序列，时段降雨 / 蒸发皿蒸发 (mm/时段)
     prm   : 参数字典（16 个参数）
     state0: 初始状态 {"WU","WL","WD","S","QS","QI","QG"}
     返回   : dict，含 Q(出口断面流量, 经河道演算, m³/s)、QS/QI/QG(流域汇流后)、
              Q_in(河道演算前)、R、E、W、S 等过程
     """
+    if settings is None:
+        settings = load_settings()
+    step = settings["step_hours"]
     P = np.asarray(P, float); EM = np.asarray(EM, float)
     n = len(P)
     if n == 0 or EM.shape != P.shape or P.ndim != 1:
@@ -166,7 +175,7 @@ def simulate(P, EM, prm, state0):
         raise ValueError("Invalid fraction or reservoir coefficient")
     if prm["KI"] < 0 or prm["KG"] < 0 or prm["KI"]+prm["KG"] > 1:
         raise ValueError("Invalid source coefficients")
-    if not (0 <= prm["X"] <= 0.5 and 2*prm["KE"]*prm["X"] <= DT_H <= 2*prm["KE"]*(1-prm["X"])):
+    if not (0 <= prm["X"] <= 0.5 and 2*prm["KE"]*prm["X"] <= step <= 2*prm["KE"]*(1-prm["X"])):
         raise ValueError("Muskingum nonnegative coefficient condition violated")
     WM = prm["WUM"] + prm["WLM"] + prm["WDM"]
     # 初始状态容错：不超过各层容量
@@ -192,9 +201,9 @@ def simulate(P, EM, prm, state0):
         RSs[t] = (1-prm["IM"])*(RS + W_over) + RIM   # 不透水产流与串层溢出直接进入地表
         RIa[t], RGa[t] = (1-prm["IM"])*RI, (1-prm["IM"])*RG
         E_a[t], R_a[t], W_a[t], S_a[t] = (1-prm["IM"])*E + prm["IM"]*min(P[t], EP), (1-prm["IM"])*R + RIM, W_new, S
-    QS, QI, QG = route(RSs, RIa, RGa, QS0, QI0, QG0, prm)
+    QS, QI, QG = route(RSs, RIa, RGa, QS0, QI0, QG0, prm, settings=settings)
     Q_in = QS + QI + QG                     # 流域出口（入库断面）流量
-    Q = muskingum(Q_in, prm["KE"], prm["X"])  # 河道演算至青河水文站
+    Q = muskingum(Q_in, prm["KE"], prm["X"], dt_h=step)
     return {"Q": Q, "Q_in": Q_in, "QS": QS, "QI": QI, "QG": QG,
             "R": R_a, "E": E_a, "W": W_a, "S": S_a,
             "RS_mm": RSs, "RI_mm": RIa, "RG_mm": RGa,
@@ -213,7 +222,10 @@ def rmse(Q_obs, Q_sim):
 
 
 if __name__ == "__main__":
-    # 自检：课件第 3 节算例（WM=100, B=0.3, W0=80, P=40, E=4）
-    prm = {**load_params(), "WUM": 20.0, "WLM": 60.0, "WDM": 20.0, "B": 0.3}  # 课件算例演示参数（WM=100, B=0.3）
-    R, RIM, FR, _ = runoff(36.0, 80.0, prm)
-    print(f"算例验证: R={R:.2f} mm (课件值 16.4), FR={FR:.3f} (课件值 0.45)")
+    import json
+
+    example = Path(__file__).resolve().parents[1] / "data" / "runoff_example.json"
+    case = json.loads(example.read_text(encoding="utf-8-sig"))
+    prm = {**load_params(), **case["parameters"]}
+    R, RIM, FR, _ = runoff(case["rain_mm"] - case["evaporation_mm"], case["storage_mm"], prm)
+    print(f"算例验证: R={R:.2f} mm (课件值 {case['runoff_mm']}), FR={FR:.3f} (课件值 {case['fraction']})")

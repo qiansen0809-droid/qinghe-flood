@@ -1,0 +1,8 @@
+{
+  "storage_mm": 80.0,
+  "rain_mm": 40.0,
+  "evaporation_mm": 4.0,
+  "parameters": {"WUM": 20.0, "WLM": 60.0, "WDM": 20.0, "B": 0.3},
+  "runoff_mm": 16.4,
+  "fraction": 0.45
+}

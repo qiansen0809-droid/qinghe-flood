@@ -2,6 +2,7 @@
 import argparse
 import json
 from pathlib import Path
+from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 
@@ -9,6 +10,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--base", default="http://127.0.0.1:8000")
     parser.add_argument("--check-persistence", action="store_true")
+    parser.add_argument("--check-outage", action="store_true")
     parser.add_argument("--record", type=Path, default=Path("build/smoke.json"))
     args = parser.parse_args()
 
@@ -19,6 +21,19 @@ def main():
             return json.load(response)
 
     assert api("/health")["status"] == "ok"
+    if args.check_outage:
+        saved = json.loads(args.record.read_text(encoding="utf8"))
+        assert api(f"/api/runs/{saved['id']}")["status"] == "issued"
+        before = api("/api/runs"), api("/api/alerts")
+        try:
+            api("/api/runs", {"event_id": "event2"})
+        except HTTPError as exc:
+            assert exc.code == 503, exc
+        else:
+            raise AssertionError("An offline model accepted a forecast")
+        assert before == (api("/api/runs"), api("/api/alerts"))
+        print("Model offline: 503, history readable, no partial draft or alert.")
+        return
     if args.check_persistence:
         saved = json.loads(args.record.read_text(encoding="utf8"))
         product = api(f"/api/runs/{saved['id']}")

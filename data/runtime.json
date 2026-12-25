@@ -1,0 +1,6 @@
+{
+  "gain": 0.5,
+  "workers": 4,
+  "default_event": "event4",
+  "schedule_seconds": 3600
+}

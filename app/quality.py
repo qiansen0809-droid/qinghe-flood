@@ -4,15 +4,18 @@ import io
 import math
 from datetime import datetime, timedelta
 import numpy as np
-from .engine import STATIONS, WEIGHTS
+from .config import STATE_KEYS, load_settings
 
-STATE_KEYS = ("WU","WL","WD","S","QS","QI","QG")
-P_COLS = [f"P_{s}(mm)" for s in STATIONS]
 EM_COL = "蒸发皿EM(mm)"
 Q_COL = "实测流量Q(m3/s)"
 
 
-def inspect_event(text, state):
+def inspect_event(text, state, settings=None):
+    if settings is None:
+        settings = load_settings()
+    rain_columns = [f"P_{name}(mm)" for name in settings["weights"]]
+    weights = np.asarray(list(settings["weights"].values()), dtype=float)
+    step = timedelta(hours=settings["step_hours"])
     if not isinstance(text, str) or not text.strip() or len(text)>2_000_000:
         raise ValueError("CSV 不能为空且不得超过 200 万字符")
     if not isinstance(state,dict) or set(state)!=set(STATE_KEYS):
@@ -22,9 +25,9 @@ def inspect_event(text, state):
         raise ValueError("初始蓄量和流量须为非负有限数值")
     reader = csv.DictReader(io.StringIO(text.lstrip("\ufeff")))
     cols = reader.fieldnames or []
-    required = ["时间",*P_COLS,EM_COL,Q_COL]
+    required = ["时间",*rain_columns,EM_COL,Q_COL]
     if len(cols)!=len(set(cols)) or any(c not in cols for c in required):
-        raise ValueError("CSV 表头重复或缺少时间、六站雨量、蒸发皿EM、实测流量Q")
+        raise ValueError("CSV 表头重复或缺少时间、站点雨量、蒸发皿EM、实测流量Q")
     flags, times, observed, rain, em = [], [], [], [], []
     prev = None
     for line,row in enumerate(reader,2):
@@ -39,8 +42,8 @@ def inspect_event(text, state):
             when = datetime.fromisoformat(stamp)
             if when.tzinfo:
                 raise ValueError()
-            if prev is not None and when-prev != timedelta(hours=6):
-                flag("时间","时刻乱序、重复或步长非6小时")
+            if prev is not None and when-prev != step:
+                flag("时间",f"时刻乱序、重复或步长非{settings['step_hours']}小时")
             prev = when
             stamp = when.isoformat(sep=" ",timespec="seconds")
         except ValueError:
@@ -59,8 +62,8 @@ def inspect_event(text, state):
             except ValueError:
                 flag(col,"数值异常",severity)
                 return None
-        station=[value(col) for col in P_COLS]
-        rain.append(None if None in station else float(np.dot(station,WEIGHTS)))
+        station=[value(col) for col in rain_columns]
+        rain.append(None if None in station else float(np.dot(station,weights)))
         observed.append(value(Q_COL))
         em.append(value(EM_COL))
     if not times:

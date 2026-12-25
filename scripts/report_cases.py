@@ -8,7 +8,7 @@ import numpy as np
 
 from app.domain import Service
 from app.engine import shifted
-from app.xaj_model import DT_H, simulate
+from app.xaj_model import simulate
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -27,7 +27,7 @@ def independent_event(service):
     data = run["snapshot"]["event"]
     times = data["times"]
     parameters = run["snapshot"]["parameters"]
-    model = simulate(data["rain"], data["em"], parameters, data["state"])
+    model = simulate(data["rain"], data["em"], parameters, data["state"], settings=service.settings)
     result = run["result"]
     observed = np.array(data["observed"])
     peak = int(np.argmax(observed))
@@ -50,14 +50,14 @@ def independent_event(service):
             stats.append({"window": name, "curve": key, "first": times[a], "last": times[b-1],
                           "n": b-a, "mean_error": errors.mean(), "mae": np.abs(errors).mean(),
                           "rmse": np.sqrt(np.mean(errors**2)), "sse": np.sum(errors**2),
-                          "volume_error_m3": errors.sum() * DT_H * 3600})
+                          "volume_error_m3": errors.sum() * service.settings["step_hours"] * 3600})
     write_rows("event4_windows.csv", stats)
     leads = []
     for i in (peak-1, peak, peak+1):
         limited = service.run("event4", correction=True, cutoff=times[i])["result"]
         for lag in (1, 2, 3):
             j = i + lag
-            leads.append({"cutoff": times[i], "lead_hours": lag * DT_H, "valid_at": times[j],
+            leads.append({"cutoff": times[i], "lead_hours": lag * service.settings["step_hours"], "valid_at": times[j],
                           "observed": observed[j], "baseline": limited["raw"][j],
                           "with_cutoff": limited["forecast"][j],
                           "error_before": limited["raw"][j]-observed[j],
@@ -77,7 +77,7 @@ def threshold_windows(service):
         curve = np.array(member["forecast"])
         rain = shifted(np.array(event["rain"]), member["factor"], member["lag"])
         first_rain = int(np.flatnonzero(rain)[0])
-        hydrology = simulate(rain, event["em"], parameters, event["state"])
+        hydrology = simulate(rain, event["em"], parameters, event["state"], settings=service.settings)
         initial_soil = sum(event["state"][layer] for layer in ("WU", "WL", "WD"))
         soil_before = hydrology["W"][first_rain-1] if first_rain else initial_soil
         curves.extend({"member": member["id"], "time": stamp, "forecast": flow}
@@ -86,8 +86,9 @@ def threshold_windows(service):
                   "window_rain_mm": np.sum(rain), "rain_starts": times[first_rain],
                   "soil_before_rain_mm": soil_before,
                   "peak": member["peak"], "peak_time": times[int(curve.argmax())]}
-        for level in (500, 900):
-            hits = np.flatnonzero(curve >= level)
+        for threshold in result["thresholds"]:
+            level = format(threshold["flow"], "g")
+            hits = np.flatnonzero(curve >= threshold["flow"])
             record.update({f"first_{level}": times[hits[0]] if len(hits) else "",
                            f"last_{level}": times[hits[-1]] if len(hits) else "",
                            f"count_{level}": len(hits)})
@@ -137,4 +138,6 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    from scripts.model_session import model_session
+    with model_session():
+        main()

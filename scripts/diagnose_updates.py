@@ -3,7 +3,6 @@ import csv
 import tempfile
 from pathlib import Path
 from app.domain import Service
-from app.xaj_model import DT_H
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -20,7 +19,7 @@ def main():
             result = product["result"]
             pars = product["snapshot"]["parameters"]
             k = pars["KE"]*(1-pars["X"])
-            carry = (k-DT_H/2)/(k+DT_H/2)
+            carry = (k-service.settings["step_hours"]/2)/(k+service.settings["step_hours"]/2)
             previous_posterior_delta = 0
             rows = []
             for time,y,b,q,post in zip(result["times"],result["observed"],result["raw"],result["forecast"],result["posterior"]):
@@ -31,5 +30,6 @@ def main():
             writer.writerows(rows)
             print(event,"carry",round(carry,5),"largest impact", max(rows,key=lambda row:abs(row[-1])), "delta SSE",sum(row[-1] for row in rows))
 if __name__ == "__main__":
-    main()
-
+    from scripts.model_session import model_session
+    with model_session():
+        main()

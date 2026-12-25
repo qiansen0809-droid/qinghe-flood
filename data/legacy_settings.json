@@ -1,0 +1,30 @@
+{
+  "engine_hash": "728d3995290988def7f1ea8b35f3bc176ba9d8842f5b089532bae82315707a90",
+  "settings": {
+    "area_km2": 2000.0,
+    "step_hours": 6,
+    "station": "青河水文站",
+    "weights": {
+      "青岭": 0.22,
+      "石林": 0.18,
+      "溪口": 0.15,
+      "龙潭": 0.17,
+      "白沙": 0.13,
+      "梅溪": 0.15
+    },
+    "gain": 0.5,
+    "workers": 4,
+    "schedule_seconds": 3600,
+    "default_event": "event4",
+    "ensemble_event": "event2",
+    "initial_state": {
+      "WU": 20.0,
+      "WL": 13.2,
+      "WD": 0.0,
+      "S": 25.0,
+      "QS": 0.5,
+      "QI": 3.0,
+      "QG": 6.0
+    }
+  }
+}

@@ -27,10 +27,14 @@ const runStatus=x=>x==="issued"?"已签发":"草稿";
 const jsonBox=obj=>`<pre class="detail">${esc(JSON.stringify(obj,null,2))}</pre>`;
 function modal(title,body){el("dialog-body").innerHTML="<h2>"+esc(title)+"</h2>"+body;if(!el("dialog").open)el("dialog").showModal();}
 async function reload(){
-    const names=["events","schemes","runs","alerts","schedules","audit"];
+    const names=["events","schemes","runs","alerts","schedules","audit","settings"];
     const responses=await Promise.all(names.map(n=>api("/"+n)));
     for(let i=0;i<names.length;i++)store[names[i]]=responses[i];
-    if(!store.events.some(x=>x.event_id===store.eventId))store.eventId=(store.events.find(x=>x.event_id==="event4")||store.events[0])?.event_id||"";
+    const settings=store.settings;
+    el("station-name").textContent=settings.station;
+    el("basin-area").textContent=compact(settings.area_km2,3);
+    el("step-hours").textContent=settings.step_hours;
+    if(!store.events.some(x=>x.event_id===store.eventId))store.eventId=(store.events.find(x=>x.event_id===settings.default_event)||store.events[0])?.event_id||"";
     if(!store.schemes.some(x=>String(x.id)===String(store.planId)&&!x.deleted))store.planId=(store.schemes.find(x=>x.active&&!x.deleted)||store.schemes.find(x=>!x.deleted))?.id||"";
     if(!store.run&&!store.runs.length&&store.eventId)store.preview=await api("/events/"+enc(store.eventId));
     if(store.run||store.runs.length)store.run=await api("/runs/"+enc(store.run?.id??store.runs[0].id));
@@ -43,13 +47,19 @@ function render(){
     el("content").innerHTML=({work:workView,events:eventsView,plans:plansView,schedule:scheduleView,alerts:alertsView,audit:auditView})[store.view]();
     if(store.view==="work"||store.view==="schedule")updateScenarioControl();
 }
-function updateScenarioControl(){const cb=el("ensemble"),s=el("event-choice");if(!cb||!s)return;cb.disabled=s.value!=="event2";if(cb.disabled)cb.checked=false;}
+function updateScenarioControl(){
+    const checkbox=el("ensemble");
+    const event=el("event-choice");
+    if(!checkbox||!event)return;
+    checkbox.disabled=event.value!==store.settings.ensemble_event;
+    if(checkbox.disabled)checkbox.checked=false;
+}
 function runFields(schedule=false){return `<form class="stack" id="${schedule?"schedule-form":"run-form"}">
 <label class="field">洪水场次<select id="event-choice" required>${eopts()}</select></label>
 <label class="field">参数方案<select id="plan-choice" required>${popts()}</select></label>
-<div class="toggles"><label class="check"><input id="correction" type="checkbox"${store.useCorrection?" checked":""}>滚动实测校正</label><label class="check"><input id="ensemble" type="checkbox"${store.useEnsemble?" checked":""}>集合预报（event2）</label></div>
+<div class="toggles"><label class="check"><input id="correction" type="checkbox"${store.useCorrection?" checked":""}>滚动实测校正</label><label class="check"><input id="ensemble" type="checkbox"${store.useEnsemble?" checked":""}>集合预报（${esc(store.settings.ensemble_event)}）</label></div>
 <label class="field">校正观测截止时间（可选）<input type="datetime-local" id="cutoff" value="${attr(store.cutoffValue||"")}"></label>
-${schedule?'<label class="field">起报间隔（秒）<input id="interval" type="number" value="3600" min="1" step="1" required></label>':""}
+${schedule?`<label class="field">起报间隔（秒）<input id="interval" type="number" value="${attr(store.settings.schedule_seconds)}" min="1" step="1" required></label>`:""}
 <button class="primary" type="submit"${!store.events.length||!store.schemes.length?" disabled":""}>${schedule?"创建定时任务":"运行预报"}</button></form>`;}
 function runPayload(){const evt=el("event-choice").value;store.useCorrection=el("correction").checked;store.useEnsemble=el("ensemble").checked;store.cutoffValue=el("cutoff").value;store.eventId=evt;store.planId=el("plan-choice").value;const p={event_id:evt,scheme_id:Number(store.planId),correction:el("correction").checked,ensemble:el("ensemble").checked,actor:"workbench"};if(el("cutoff").value)p.cutoff=el("cutoff").value.replace("T"," ");return p;}
 const stat=(title,value,unit="")=>`<div class="stat"><span>${esc(title)}</span><strong>${esc(value)} <small>${esc(unit)}</small></strong></div>`;
@@ -66,9 +76,11 @@ function hydro(result){
     for(const i of new Set([0,Math.round((n-1)/3),Math.round(2*(n-1)/3),n-1]))ticks+=`<text x="${x(i)}" y="${H-16}" text-anchor="${i===0?"start":i===n-1?"end":"middle"}">${esc(String(result.times[i]).replace("T"," ").slice(5,16))}</text>`;
     let band="";if(store.band&&result.p05?.length===n&&result.p95?.length===n&&[...result.p05,...result.p95].every(useful)){
         band=`<polygon fill="url(#hatch)" stroke="#7d90ae" stroke-width="0.8" points="${[...result.p95.map(point),...result.p05.map(point).reverse()].join(" ")}"/>`;}
+    const thresholds=(result.thresholds||[]).filter(t=>useful(t.flow)&&t.flow>=0&&t.flow<=4*step);
+    const rules=thresholds.map(t=>`<line x1="${L}" x2="${W-R}" y1="${y(t.flow)}" y2="${y(t.flow)}" stroke="#805328" stroke-width="1.1" stroke-dasharray="3 4"><title>${esc(t.level)} · ${esc(t.flow)} m³/s</title></line>`).join("");
     const raw=store.raw&&result.raw?.some((v,i)=>v!==result.forecast[i])?line(result.raw,"#a55916",true):"";
     const dots=store.obs?(result.observed||[]).map((v,i)=>useful(v)?`<circle cx="${x(i)}" cy="${y(v)}" r="2.7" stroke="#141414" fill="white"><title>${esc(result.times[i])} 实测 ${compact(v)} m³/s</title></circle>`:"").join(""):"";
-    return `<figure class="figure"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="流量过程对比图，横轴为时间，纵轴为流量，单位立方米每秒"><defs><pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse"><rect width="6" height="6" fill="#e1e9f5"/><path d="M0,6 L6,0" stroke="#7186a6" stroke-width="1"/></pattern></defs><g font-size="12" fill="#435671"><text x="3" y="13">m³/s</text>${grid}${ticks}</g>${band}${raw}${line(result.forecast,"#193d78",false)}${dots}</svg></figure>`;}
+    return `<figure class="figure"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="流量过程对比图，横轴为时间，纵轴为流量，单位立方米每秒"><defs><pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse"><rect width="6" height="6" fill="#e1e9f5"/><path d="M0,6 L6,0" stroke="#7186a6" stroke-width="1"/></pattern></defs><g font-size="12" fill="#435671"><text x="3" y="13">m³/s</text>${grid}${ticks}</g>${band}${rules}${raw}${line(result.forecast,"#193d78",false)}${dots}</svg></figure>`;}
 function chartPanel(){
     const r=store.run;if(!r){
         const e=store.preview;
@@ -84,6 +96,7 @@ function chartPanel(){
 <div class="stats">${stat("预报洪峰",compact(max),"m³/s")}${stat("峰现时间",t?String(t).replace("T"," ").slice(5,16):"—")}${stat("计算时段",q.length,"个")}</div>
 <div class="legend"><span><i class="key"></i>预报</span>${store.obs?'<span><i class="key obs"></i>实测</span>':""}${store.raw&&d.raw?.some((v,i)=>v!==q[i])?'<span><i class="key raw"></i>校正前</span>':""}${store.band&&d.p05?.length?'<span><i class="key band"></i>情景 P05–P95</span>':""}</div>
 ${d.times?hydro(d):empty("预报结果为空")}
+<div class="hint">${(d.thresholds||[]).map(t=>esc(t.level)+"对应流量 "+esc(t.flow)+" m³/s").join("　·　")}</div>
 <div class="toggles">${[["obs","叠加实测"],["raw","显示校正前过程"],["band","显示情景区间"]].map(([key,txt])=>`<label class="check"><input data-chart="${key}" type="checkbox"${store[key]?" checked":""}>${txt}</label>`).join("")}</div>
 <div class="actions">${r.status==="issued"?`<a class="secondary" href="/api/runs/${enc(r.id)}/bulletin" download>下载签发公报</a>`:button("签发产品","issue",r.id,"primary")}${button("验证回放","replay",r.id)}${button("打印过程","print")}</div>
 <details><summary>产品与回放依据</summary>${table(["项目","记录"],[["输入快照 SHA-256",esc(r.snapshot_hash)],["模型 SHA-256",esc(r.snapshot?.engine_hash)],["结果 SHA-256",esc(r.result_hash)],["起报 / 签发",esc(shortTime(r.created))+" / "+esc(shortTime(r.issued_at))],["观测校正",r.snapshot?.correction?"开启":"关闭"],["RMSE / DC",compact(d.metrics?.rmse,3)+" m³/s / "+compact(d.metrics?.dc,6)]])}</details>

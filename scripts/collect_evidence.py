@@ -42,10 +42,11 @@ def main():
             correction.append({"event":e,"dc_base":raw["metrics"]["dc"],"dc_rolling":corrected["metrics"]["dc"],
                                "rmse_base":raw["metrics"]["rmse"],"rmse_rolling":corrected["metrics"]["rmse"]})
         save_csv(target/"rolling.csv",correction)
+        low, high = sorted(level["flow"] for level in res["thresholds"])
         evidence=dict(product_status=issued["status"],replay_match=replay["match"],peak=res["peak"],
                       warning=res["warning"],n_members=len(members),
-                      member_alert=sum(m["peak"]>=500 for m in members),
-                      member_high=sum(m["peak"]>=900 for m in members))
+                      member_alert=sum(m["peak"]>=low for m in members),
+                      member_high=sum(m["peak"]>=high for m in members))
         (target/"outcome.json").write_text(json.dumps(evidence,indent=2,ensure_ascii=False)+"\n",encoding="utf8")
     # Report tables are generated after the measurements have been saved.
     with (target/"rolling.csv").open(encoding="utf8") as f:
@@ -57,6 +58,7 @@ def main():
     (target/"rolling.tex").write_text("\n".join(lines),encoding="utf8")
     print(json.dumps(evidence,ensure_ascii=False))
 
-if __name__=="__main__":
-    main()
-
+if __name__ == "__main__":
+    from scripts.model_session import model_session
+    with model_session():
+        main()

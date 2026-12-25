@@ -25,6 +25,7 @@ def main():
         assert product["result_hash"]==original["result_hash"]
         assert restored.replay(rid)["match"]
         print("Independent database backup restored signed ensemble product and replayed successfully.")
-if __name__=="__main__":
-    main()
-
+if __name__ == "__main__":
+    from scripts.model_session import model_session
+    with model_session():
+        main()

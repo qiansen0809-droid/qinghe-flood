@@ -52,8 +52,8 @@ class Scheduler:
         if payload.get('plan_id') is not None:
             if not any(p['id'] == payload['plan_id'] and not p.get('deleted') for p in self.service.plans()):
                 raise ValueError('调度方案版本不存在或已停用')
-        if payload['ensemble'] and payload['event_id'] != 'event2':
-            raise ValueError('15个配套降雨情景适用于 event2')
+        if payload['ensemble'] and payload['event_id'] != self.service.settings['ensemble_event']:
+            raise ValueError('场次与集合情景的基准不一致')
         with closing(self.connect()) as conn, conn:
             cur = conn.execute('INSERT INTO job_schedules(payload,interval_seconds,next_run_at) VALUES(?,?,?)',
                                (json.dumps(payload, ensure_ascii=False), interval_seconds, now + interval_seconds))

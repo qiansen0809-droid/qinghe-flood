@@ -15,7 +15,10 @@ from pydantic import AliasChoices, BaseModel, ConfigDict, Field
 
 from .bulletin import Bulletin, make_bulletin
 from .domain import Service
+from .model_client import ModelFailure
+from fastapi.exceptions import RequestValidationError
 from .scheduler import Scheduler
+from .model_contract import InitialState, Process, Settings, FORECAST_ERRORS, Error
 
 ROOT = Path(__file__).resolve().parents[1]
 Nonempty = Annotated[str, Field(min_length=1, max_length=100, pattern=r'\S')]
@@ -45,17 +48,6 @@ class Version(Command):
 
 class Scheme(Version):
     name: Nonempty
-
-
-class InitialState(BaseModel):
-    model_config = ConfigDict(extra='forbid', allow_inf_nan=False)
-    WU: float = Field(ge=0)
-    WL: float = Field(ge=0)
-    WD: float = Field(ge=0)
-    S: float = Field(ge=0)
-    QS: float = Field(ge=0)
-    QI: float = Field(ge=0)
-    QG: float = Field(ge=0)
 
 
 class ImportCSV(Command):
@@ -95,37 +87,6 @@ class PlanVersion(Extensible):
     version: int
     parameters: dict[str,float]
     active: bool
-
-
-class Score(BaseModel):
-    n: int
-    dc: float | None
-    rmse: float | None
-
-
-class EnsembleMember(BaseModel):
-    id: str
-    base: str
-    factor: float
-    lag: int
-    forecast: list[float]
-    peak: float
-
-
-class Process(Extensible):
-    times: list[str]
-    observed: list[float | None]
-    forecast: list[float]
-    raw: list[float]
-    posterior: list[float]
-    metrics: Score
-    warning: str
-    peak: float
-    peak_time: str
-    members: list[EnsembleMember]
-    p05: list[float]
-    p50: list[float]
-    p95: list[float]
 
 
 class RunSummary(Extensible):
@@ -211,12 +172,25 @@ def create_app(db_path=None, data_dir=None, *, enable_scheduler=True):
 
     app = FastAPI(title='青河流域洪水预报系统', version='2.0.0',
                   description='青河教学流域的入库、起报、签发、预警、回放与调度接口。时间序列采用数据包当地时刻，调度时刻为 Unix 秒。',
-                  lifespan=lifespan)
+                  lifespan=lifespan, responses={
+                      404: {'description': '场次、预报或方案不存在', 'model': Error},
+                      422: {'description': '请求字段或业务数据无效', 'model': Error},
+                  })
     for exception, status in [(KeyError,404),(ValueError,422)]:
         def handler(request: Request, exc: Exception, code=status):
             message = str(exc.args[0]) if exc.args else str(exc)
             return JSONResponse(status_code=code, content={'detail':message})
         app.add_exception_handler(exception, handler)
+
+    @app.exception_handler(ModelFailure)
+    async def model_failure(request: Request, exc: ModelFailure):
+        return JSONResponse(status_code=exc.code, content={"detail": str(exc)})
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid_request(request: Request, exc: RequestValidationError):
+        error = exc.errors()[0]
+        location = ".".join(map(str, error["loc"]))
+        return JSONResponse(status_code=422, content={"detail": f'{location}: {error["msg"]}'})
 
     def service(): return app.state.service
 
@@ -224,6 +198,10 @@ def create_app(db_path=None, data_dir=None, *, enable_scheduler=True):
     @app.get('/api/health', include_in_schema=False)
     def health():
         return {'status':'ok','version':'2.0.0'}
+
+    @app.get('/api/settings', tags=['运行状态'], response_model=Settings, summary='工作台运行配置')
+    def settings():
+        return service().settings
 
     @app.get('/api/events', tags=['入库质控'], response_model=list[EventSummary], summary='列出已入库场次')
     def events():
@@ -272,7 +250,7 @@ def create_app(db_path=None, data_dir=None, *, enable_scheduler=True):
     def delete_scheme(plan_id: int, actor: Nonempty=Query('operator')):
         return service().delete_plan(plan_id, actor=actor)
 
-    @app.post('/api/runs', tags=['预报产品'], response_model=Product, summary='执行预报并生成产品草稿')
+    @app.post('/api/runs', tags=['预报产品'], response_model=Product, responses=FORECAST_ERRORS, summary='执行预报并生成产品草稿')
     def run(body: Forecast):
         return service().run(**body.model_dump())
 
@@ -289,7 +267,7 @@ def create_app(db_path=None, data_dir=None, *, enable_scheduler=True):
     def issue(run_id: int, body: Command=Command()):
         return service().issue(run_id, actor=body.actor)
 
-    @app.post('/api/runs/{run_id}/replay', tags=['留痕回放'], response_model=Replay, summary='从冻结快照重算并比对')
+    @app.post('/api/runs/{run_id}/replay', tags=['留痕回放'], response_model=Replay, responses=FORECAST_ERRORS, summary='从冻结快照重算并比对')
     def replay(run_id: int, body: Command=Command()):
         return service().replay(run_id, actor=body.actor)
 
