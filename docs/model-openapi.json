@@ -1,0 +1,622 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "青河水文模型服务",
+    "version": "1.0.0"
+  },
+  "paths": {
+    "/health": {
+      "get": {
+        "summary": "模型版本及运行状态",
+        "operationId": "health_health_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelHealth"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/forecast": {
+      "post": {
+        "summary": "按一次起报的输入计算出口过程",
+        "operationId": "calculate_v1_forecast_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Calculation"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "模型版本与历史快照不一致",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "输入序列、方案或设置无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Calculation": {
+        "properties": {
+          "event": {
+            "$ref": "#/components/schemas/Series"
+          },
+          "settings": {
+            "$ref": "#/components/schemas/Settings"
+          },
+          "parameters": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object",
+            "title": "Parameters"
+          },
+          "correction": {
+            "type": "boolean",
+            "title": "Correction"
+          },
+          "cutoff": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cutoff"
+          },
+          "ensemble": {
+            "type": "boolean",
+            "title": "Ensemble"
+          },
+          "thresholds": {
+            "items": {
+              "$ref": "#/components/schemas/Threshold"
+            },
+            "type": "array",
+            "minItems": 1,
+            "title": "Thresholds"
+          },
+          "scenarios": {
+            "items": {
+              "$ref": "#/components/schemas/Scenario"
+            },
+            "type": "array",
+            "title": "Scenarios"
+          },
+          "expected_engine": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Engine"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "event",
+          "settings",
+          "parameters",
+          "correction",
+          "cutoff",
+          "ensemble",
+          "thresholds",
+          "scenarios"
+        ],
+        "title": "Calculation"
+      },
+      "EnsembleMember": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "base": {
+            "type": "string",
+            "title": "Base"
+          },
+          "factor": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Factor"
+          },
+          "lag": {
+            "type": "integer",
+            "title": "Lag"
+          },
+          "forecast": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array",
+            "title": "Forecast"
+          },
+          "peak": {
+            "type": "number",
+            "title": "Peak"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "base",
+          "factor",
+          "lag",
+          "forecast",
+          "peak"
+        ],
+        "title": "EnsembleMember"
+      },
+      "Error": {
+        "properties": {
+          "detail": {
+            "type": "string",
+            "title": "Detail"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "detail"
+        ],
+        "title": "Error"
+      },
+      "InitialState": {
+        "properties": {
+          "WU": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Wu"
+          },
+          "WL": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Wl"
+          },
+          "WD": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Wd"
+          },
+          "S": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "S"
+          },
+          "QS": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Qs"
+          },
+          "QI": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Qi"
+          },
+          "QG": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Qg"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "WU",
+          "WL",
+          "WD",
+          "S",
+          "QS",
+          "QI",
+          "QG"
+        ],
+        "title": "InitialState"
+      },
+      "ModelHealth": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "engine_hash": {
+            "type": "string",
+            "title": "Engine Hash"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "status",
+          "engine_hash"
+        ],
+        "title": "ModelHealth"
+      },
+      "ModelResponse": {
+        "properties": {
+          "engine_hash": {
+            "type": "string",
+            "title": "Engine Hash"
+          },
+          "result": {
+            "$ref": "#/components/schemas/Process"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "engine_hash",
+          "result"
+        ],
+        "title": "ModelResponse"
+      },
+      "Process": {
+        "properties": {
+          "times": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Times"
+          },
+          "observed": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Observed"
+          },
+          "forecast": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array",
+            "title": "Forecast"
+          },
+          "raw": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array",
+            "title": "Raw"
+          },
+          "posterior": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array",
+            "title": "Posterior"
+          },
+          "metrics": {
+            "$ref": "#/components/schemas/Score"
+          },
+          "warning": {
+            "type": "string",
+            "title": "Warning"
+          },
+          "peak": {
+            "type": "number",
+            "title": "Peak"
+          },
+          "peak_time": {
+            "type": "string",
+            "title": "Peak Time"
+          },
+          "members": {
+            "items": {
+              "$ref": "#/components/schemas/EnsembleMember"
+            },
+            "type": "array",
+            "title": "Members"
+          },
+          "thresholds": {
+            "items": {
+              "$ref": "#/components/schemas/Threshold"
+            },
+            "type": "array",
+            "title": "Thresholds"
+          },
+          "p05": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array",
+            "title": "P05"
+          },
+          "p50": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array",
+            "title": "P50"
+          },
+          "p95": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array",
+            "title": "P95"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "times",
+          "observed",
+          "forecast",
+          "raw",
+          "posterior",
+          "metrics",
+          "warning",
+          "peak",
+          "peak_time",
+          "members",
+          "thresholds",
+          "p05",
+          "p50",
+          "p95"
+        ],
+        "title": "Process"
+      },
+      "Scenario": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "base": {
+            "type": "string",
+            "title": "Base"
+          },
+          "factor": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Factor"
+          },
+          "lag": {
+            "type": "integer",
+            "title": "Lag"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "base",
+          "factor",
+          "lag"
+        ],
+        "title": "Scenario"
+      },
+      "Score": {
+        "properties": {
+          "n": {
+            "type": "integer",
+            "title": "N"
+          },
+          "dc": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dc"
+          },
+          "rmse": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rmse"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "n",
+          "dc",
+          "rmse"
+        ],
+        "title": "Score"
+      },
+      "Series": {
+        "properties": {
+          "times": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "minItems": 1,
+            "title": "Times"
+          },
+          "rain": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array",
+            "title": "Rain"
+          },
+          "em": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array",
+            "title": "Em"
+          },
+          "observed": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Observed"
+          },
+          "state": {
+            "$ref": "#/components/schemas/InitialState"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "times",
+          "rain",
+          "em",
+          "observed",
+          "state"
+        ],
+        "title": "Series"
+      },
+      "Settings": {
+        "properties": {
+          "area_km2": {
+            "type": "number",
+            "exclusiveMinimum": 0.0,
+            "title": "Area Km2"
+          },
+          "step_hours": {
+            "type": "integer",
+            "exclusiveMinimum": 0.0,
+            "title": "Step Hours"
+          },
+          "weights": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object",
+            "title": "Weights"
+          },
+          "gain": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Gain"
+          },
+          "workers": {
+            "type": "integer",
+            "exclusiveMinimum": 0.0,
+            "title": "Workers"
+          },
+          "station": {
+            "type": "string",
+            "title": "Station"
+          },
+          "ensemble_event": {
+            "type": "string",
+            "title": "Ensemble Event"
+          },
+          "default_event": {
+            "type": "string",
+            "title": "Default Event"
+          },
+          "schedule_seconds": {
+            "type": "integer",
+            "exclusiveMinimum": 0.0,
+            "title": "Schedule Seconds"
+          },
+          "initial_state": {
+            "$ref": "#/components/schemas/InitialState"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "area_km2",
+          "step_hours",
+          "weights",
+          "gain",
+          "workers",
+          "station",
+          "ensemble_event",
+          "default_event",
+          "schedule_seconds",
+          "initial_state"
+        ],
+        "title": "Settings"
+      },
+      "Threshold": {
+        "properties": {
+          "level": {
+            "type": "string",
+            "title": "Level"
+          },
+          "flow": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Flow"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "level",
+          "flow"
+        ],
+        "title": "Threshold"
+      }
+    }
+  }
+}
